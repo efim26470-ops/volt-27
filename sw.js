@@ -1,0 +1,4 @@
+const name='volt27-c77aed7f6543cd', files=["./","192.png","512.png","THIRD_PARTY.txt","cover.webp","icon.svg","index-BStykghM.css","index-PEa4aZ6U.js","index.html","manifest.webmanifest","manrope-cyrillic-700-normal-4mLii7EA.woff","manrope-cyrillic-700-normal-xxA9VfpE.woff2","manrope-latin-700-normal-CFx_F9Gr.woff","manrope-latin-700-normal-Dm28137k.woff2","oswald-cyrillic-700-normal-BO0IwMyy.woff2","oswald-cyrillic-700-normal-DxuP1Pb9.woff","oswald-latin-700-normal-UmC9Ev9x.woff","oswald-latin-700-normal-vy6hmKSr.woff2","three-Ac8E_jEs.js"]
+self.oninstall=e=>e.waitUntil(caches.open(name).then(c=>c.addAll(files)))
+self.onactivate=e=>e.waitUntil(caches.keys().then(a=>Promise.all(a.filter(k=>k.startsWith('volt27-')&&k!==name).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))
+self.onfetch=e=>{if(e.request.method==='GET')e.respondWith(caches.open(name).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)))}

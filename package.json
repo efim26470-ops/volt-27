@@ -1,0 +1,29 @@
+{
+  "name": "volt-27",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "test": "node --import tsx --test sim.test.ts",
+    "build": "vite build --base ./ && node install-sw.mjs",
+    "dev": "vite --open /dev.html",
+    "typecheck": "tsc --noEmit",
+    "lint": "prettier --check \"*.ts\" style.css modes.css"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/manrope": "5.3.2",
+    "@fontsource/oswald": "5.3.1",
+    "lucide": "1.91.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/three": "0.180.0",
+    "prettier": "3.6.2",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vite": "7.3.2"
+  }
+}
