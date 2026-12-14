@@ -40,6 +40,7 @@ export interface Config {
   seed: number;
   locked?: number; // home player index
   assist?: "auto" | "semi" | "manual";
+  series?: boolean;
   training?: "penalty" | "free" | "attack";
 }
 export type Kick =
@@ -58,6 +59,8 @@ export interface Input {
   kick?: Kick;
   power?: number; //0..1. kick is one frame on release
   switch?: boolean;
+  switchX?: number;
+  switchZ?: number;
   tackle?: boolean;
   slide?: boolean;
   press?: boolean;
@@ -106,6 +109,7 @@ export interface Result {
   pens: number[];
   stats: Stats[];
   goals: number[]; // by player id
+  readonly achievements: string[];
 }
 export type Mode = "collection" | "coach" | "career" | "cup";
 export type Fixture = {

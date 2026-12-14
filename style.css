@@ -834,3 +834,170 @@ option {
     padding-left: 0;
   }
 }
+
+#passGuide:not(:empty) {
+  position: absolute;
+  top: calc(5vh + 3.8em);
+  left: 3vw;
+  padding: 0.48em 0.8em;
+  border-left: 3px solid var(--lime);
+  color: var(--lime);
+  background: #07121ce0;
+}
+.film {
+  position: absolute;
+  bottom: 5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 720px);
+  background: #07131aed;
+  padding: 1em;
+  border-left: 4px solid var(--lime);
+}
+.film > div,
+.highlights {
+  display: flex;
+  gap: 0.55em;
+  align-items: center;
+}
+.filmTitle b,
+.highlights span {
+  color: var(--lime);
+}
+.filmTitle {
+  margin-bottom: 0.65em;
+}
+.film input {
+  flex: 1;
+  min-width: 50px;
+  cursor: pointer;
+}
+.film button,
+.film select,
+.film #stopReplay,
+.highlights button {
+  position: static;
+  padding: 0.42em 0.72em;
+  background: #223447;
+}
+.film button:hover,
+.highlights button:hover {
+  background: #365266;
+}
+.highlights {
+  flex-wrap: wrap;
+  margin-bottom: 1em;
+  font-size: 0.94em;
+}
+@media (max-width: 640px) {
+  .film {
+    font-size: 12px;
+    padding: 0.65em;
+  }
+  .film select {
+    max-width: 95px;
+  }
+  .film > div {
+    gap: 0.32em;
+  }
+}
+
+.drills b {
+  text-align: left;
+  min-width: 9em;
+}
+.drills .best {
+  display: block;
+  color: var(--lime);
+  font-size: 0.77em;
+  margin-top: 0.35em;
+}
+.series > div {
+  display: flex;
+  gap: 0.45em;
+}
+.series b {
+  width: 2.4em;
+  height: 2.4em;
+  display: grid;
+  place-items: center;
+  border: 1px solid #fff4;
+  border-radius: 100%;
+}
+.series .scored {
+  background: var(--lime);
+  color: #152336;
+}
+.series .missed {
+  background: #a83252;
+  color: white;
+}
+
+.shotmap {
+  margin: 0.65em 0 1.15em;
+}
+.shotmap summary {
+  cursor: pointer;
+  color: var(--lime);
+  padding: 0.5em 0;
+}
+.shotmap svg {
+  width: 100%;
+  background: #143845;
+  border-radius: 4px;
+}
+.shotmap .marked {
+  stroke: white;
+  stroke-width: 1;
+  filter: drop-shadow(0 0 2px white);
+}
+.shotlist {
+  display: grid;
+  gap: 0.45em;
+  max-height: 225px;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.shotlist button {
+  font-size: 0.87em;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 0.84em;
+}
+.shotmap .split {
+  display: grid;
+  gap: 1em;
+}
+.shotmap .shotlist button:hover,
+.shotlist button:focus {
+  background: #356082;
+}
+
+.xp {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0.6em 0 1em;
+  color: var(--lime);
+}
+.xp progress {
+  flex: 1;
+  min-width: 40px;
+  height: 0.6em;
+}
+.xp span {
+  color: white;
+  font-size: 0.95em;
+}
+.history {
+  margin: 1em 0;
+}
+.history summary {
+  color: var(--lime);
+  padding: 0.6em 0;
+  cursor: pointer;
+}
+.history div {
+  padding: 0.52em 0;
+  border-bottom: 1px solid var(--edge);
+}

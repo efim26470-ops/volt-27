@@ -1,6 +1,6 @@
 import type { Ball, Config, Player, Result, Stats, Input, Kick } from "./types";
 import { DT, BALL, flight, clamp, type Boundary } from "./physics";
-import { decide, formation, target } from "./ai";
+import { decide, formation, target, intercept } from "./ai";
 
 const idle: Input = { x: 0, z: 0 };
 const distance = (p: { x: number; z: number }, q: { x: number; z: number }) =>
@@ -76,6 +76,58 @@ export class Match implements Result {
   stats = [blank(), blank()];
   score = [0, 0];
   pens = [0, 0];
+  tries: boolean[] = [];
+  get series() {
+    return !!(this.config.training && this.config.series);
+  }
+  get minute() {
+    return this.series
+      ? this.tries.length + 1
+      : [0, 0, 45, 90, 105][this.period] +
+          Math.max(
+            1,
+            Math.ceil(
+              (this.time / this.duration) * (this.period > 2 ? 15 : 45),
+            ),
+          );
+  }
+  shotLog: {
+    team: number;
+    seed: number;
+    free: boolean;
+    name: string;
+    x: number;
+    z: number;
+    xg: number;
+    minute: number;
+    outcome: "flight" | "goal" | "saved" | "blocked" | "miss";
+  }[] = [];
+  private scorerCounts = new Map<number, number>();
+  private moments = new Set<string>();
+  get achievements() {
+    const earned = [...this.moments];
+    if (this.score[0] + this.pens[0] > this.score[1] + this.pens[1]) {
+      if (this.config.difficulty >= 4 && !this.hadHumanOpponent && !this.auto)
+        earned.push("Победа на высокой сложности");
+      let margin = 0;
+      if (this.goalLog.some((g) => (margin += g.team === 0 ? 1 : -1) < 0))
+        earned.push("Камбэк");
+    }
+    return earned;
+  }
+  private settle(outcome: "goal" | "saved" | "blocked" | "miss") {
+    const s = this.shotLog.at(-1);
+    if (s?.outcome === "flight") s.outcome = outcome;
+  }
+  private assist?: { receiver: number; name: string; until: number };
+  private passer = "";
+  goalLog: {
+    name: string;
+    team: number;
+    minute: number;
+    ownGoal: boolean;
+    assist?: string;
+  }[] = [];
   goals: number[] = Array(22).fill(0);
   owner = -1;
   controlled = [9, 20];
@@ -118,6 +170,7 @@ export class Match implements Result {
 
   private advantage?: { team: number; x: number; z: number; until: number };
   private two = false;
+  private hadHumanOpponent = false;
   private effort: number[] = Array(22).fill(0);
 
   constructor(cfg: Config) {
@@ -201,7 +254,14 @@ export class Match implements Result {
       return false;
     const squad = this.config.teams[p.team].squad,
       key = p.team * 1000 + benchIndex;
-    if (!squad[benchIndex] || this.used.has(key)) return false;
+    if (
+      !squad[benchIndex] ||
+      this.used.has(key) ||
+      this.period === 5 ||
+      this.phase === "goal" ||
+      (p.i === 0) !== (squad[benchIndex].pos === "ВР")
+    )
+      return false;
     this.used.add(key);
     [squad[p.i], squad[benchIndex]] = [squad[benchIndex], squad[p.i]];
     this.subs[p.team]++;
@@ -223,10 +283,12 @@ export class Match implements Result {
     );
   }
   private finish() {
+    this.settle("miss");
     this.phase = "end";
     this.say("Финальный свисток");
   }
   private clock() {
+    if (this.series) return;
     this.time += DT;
     if (this.time >= this.duration + this.added) {
       if (
@@ -237,6 +299,7 @@ export class Match implements Result {
       )
         this.finish();
       else {
+        this.settle("miss");
         this.phase = "break";
         this.say(
           this.period === 4
@@ -250,6 +313,8 @@ export class Match implements Result {
   }
 
   private start(type: Restart, t: number, x = 0, z = 0) {
+    this.settle("miss");
+    this.assist = undefined;
     this.phase = "restart";
     this.age = 0;
     this.restart = type;
@@ -374,7 +439,7 @@ export class Match implements Result {
     if (
       !input.kick &&
       human &&
-      this.age < 7 &&
+      (this.age < 7 || this.series) &&
       !(
         Math.hypot(input.x, input.z) > 0.1 &&
         (type === "kickoff" || type === "attack")
@@ -383,7 +448,7 @@ export class Match implements Result {
       return;
     if (!human && this.age < 1.1) return;
     let cmd = input;
-    if (!human || (this.age >= 7 && !input.kick)) {
+    if (!human || (!this.series && this.age >= 7 && !input.kick)) {
       if (type === "penalty" || (type === "free" && p.x * d > 22))
         cmd = {
           kick: "shoot",
@@ -517,7 +582,19 @@ export class Match implements Result {
 
         const chance =
           Math.exp(-dist / 12) / (1 + anglePenalty * 0.46 + pressure * 0.45);
-        this.xG[t] += chance * (heading ? 0.72 : 1);
+        const xg = pen ? 0.8 : chance * (heading ? 0.72 : 1);
+        this.xG[t] += xg;
+        this.shotLog.push({
+          seed: p.bio.seed,
+          free,
+          team: t,
+          name: p.bio.name,
+          x: b.x * this.dir(0),
+          z: b.z * this.dir(0),
+          minute: this.minute,
+          xg,
+          outcome: "flight",
+        });
       }
       this.shot = p.id;
       this.pass = -1;
@@ -591,6 +668,8 @@ export class Match implements Result {
         error;
       this.stats[t].passes++;
       this.pass = p.id;
+      this.passer = p.bio.name;
+      this.assist = undefined;
       this.shot = -1;
     }
     const impulse = BALL.mass * speed;
@@ -630,7 +709,12 @@ export class Match implements Result {
     const tx = gx + d * advance;
     let tz = clamp((b.z * 4) / (danger + 6), -3.1, 3.1);
     if (rush && !shot) tz = clamp(b.z, -13, 13);
-    if (shot && this.kickAge <= this.saveDelay[p.team]) return idle;
+    if (
+      shot &&
+      this.penaltyTimer <= 0 &&
+      this.kickAge <= this.saveDelay[p.team]
+    )
+      return idle;
     if (shot && flightTime >= 0 && flightTime < 1.6) {
       const anticipated =
         b.z +
@@ -641,13 +725,17 @@ export class Match implements Result {
           ? 3.3 * this.responses[p.team]
           : clamp(anticipated, -4.2, 4.2);
       if (
-        flightTime < 0.31 &&
+        flightTime < (this.penaltyTimer > 0 ? 0.48 : 0.31) &&
         Math.abs(tz - p.z) > 0.58 &&
         p.action !== "dive"
       ) {
         this.motion(p, "dive", 0.74);
         p.angle = (d * Math.PI) / 2;
-        p.vz = Math.sign(tz - p.z) * clamp(Math.abs(tz - p.z) * 2.65, 2.7, 6.6);
+        p.vz =
+          Math.sign(tz - p.z) *
+          (this.penaltyTimer > 0
+            ? clamp(Math.abs(tz - p.z) * 3.1, 3.8, 8.65)
+            : clamp(Math.abs(tz - p.z) * 2.65, 2.7, 6.6));
       }
     }
     if (this.penaltyTimer > 0 && !shot) return idle;
@@ -911,8 +999,11 @@ export class Match implements Result {
       this.pass !== -1 &&
       this.players[this.pass].team === t &&
       id !== this.pass
-    )
+    ) {
       this.stats[t].completed++;
+      this.assist = { receiver: id, name: this.passer, until: this.tick + 480 };
+    } else if (this.assist?.receiver !== id) this.assist = undefined;
+    this.settle("blocked");
     if (this.owner >= 0 && this.owner !== id) {
       const lost = this.players[this.owner];
       this.lock[lost.id] = this.tick + 14;
@@ -927,7 +1018,6 @@ export class Match implements Result {
     this.gkHeld = gk ? id : -1;
     if (gk) {
       this.recovery = this.tick + 56;
-      this.touches[id] = this.tick + 20;
     }
     const retention = gk
       ? 0.04
@@ -940,7 +1030,7 @@ export class Match implements Result {
     b.vz = b.vz * retention + p.vz * (1 - retention);
     b.vy = Math.min(b.vy, -0.2) * 0.24;
     b.spin *= 0.18;
-    this.touches[id] = this.tick + 3;
+    this.touches[id] = this.tick + (gk ? 20 : 3);
   }
 
   private contact() {
@@ -992,6 +1082,10 @@ export class Match implements Result {
       if (b.y > height) continue;
       if (this.offside.has(id)) {
         this.stats[t].offsides++;
+        if (this.config.training) {
+          this.attempt(false);
+          return true;
+        }
         this.start("free", 1 - t, p.x, p.z);
         this.say("Офсайд");
         return true;
@@ -999,6 +1093,7 @@ export class Match implements Result {
       const shot = this.shot >= 0 && this.players[this.shot].team !== t;
       if (gk && shot) {
         if (this.period !== 5) {
+          this.settle("saved");
           this.stats[t].saves++;
           this.stats[1 - t].onTarget++;
         }
@@ -1022,10 +1117,21 @@ export class Match implements Result {
         b.vx = 0.51 * (b.vx - 1.85 * impact * nx);
         b.vz = 0.51 * (b.vz - 1.85 * impact * nz);
         if (gk) {
-          b.vx = Math.abs(b.vx) * this.dir(t) * 0.55;
-          b.vz = Math.sign(dz || 1) * Math.max(Math.abs(b.vz), 7);
+          // A keeper pushes a fast shot wide. Do not bounce it straight back
+          // to the same boot on every frame of a close-range scramble.
+          const lane = Math.sign(b.z) || Math.sign(dz) || 1;
+          b.vx = Math.abs(b.vx) * this.dir(t) * 0.32;
+          b.vz = lane * clamp(speed * 0.56, 8, 16);
+          if (shot)
+            this.lock[this.shot] = Math.max(
+              this.lock[this.shot],
+              this.tick + 16,
+            );
+          b.spin *= 0.3;
         }
         b.vy = 1.6 + Math.abs(b.vy) * 0.38;
+        this.settle("blocked");
+        this.assist = undefined;
         this.lastTouch = id;
         this.lock[id] = this.tick + 15;
         this.shot = this.received = this.pass = -1;
@@ -1053,6 +1159,12 @@ export class Match implements Result {
       this.start("penalty", 1 - t);
       this.say((goal ? "Гол" : "Мимо") + " · " + a + " : " + b);
     } else if (this.config.training) {
+      this.settle("miss");
+      this.tries.push(goal);
+      if (this.series && this.tries.length >= 5) {
+        this.finish();
+        return;
+      }
       this.start(this.config.training, 0);
       if (!goal) this.say("Ещё попытка");
     }
@@ -1062,20 +1174,52 @@ export class Match implements Result {
     const b = this.ball,
       last = this.players[this.lastTouch];
     if (this.period === 5) {
-      this.attempt(event === "goal");
+      this.attempt(
+        event === "goal" && this.ball.x * this.dir(this.restartTeam) > 0,
+      );
       return;
     }
     if (event === "goal") {
       const t = b.x * this.dir(0) > 0 ? 0 : 1;
       this.score[t]++;
+      const shot = this.shot >= 0 ? this.shotLog.at(-1) : undefined;
+      const scorer = shot?.name ?? last.bio.name;
+      this.settle(last.team === t ? "goal" : "miss");
+      const assist =
+        this.assist?.receiver === last.id &&
+        this.tick <= this.assist.until &&
+        last.team === t
+          ? this.assist.name
+          : undefined;
+      this.goalLog.push({
+        name: scorer,
+        ...(assist ? { assist } : {}),
+        team: t,
+        ownGoal: last.team !== t,
+        minute: this.minute,
+      });
       if (last.team === t) this.goals[last.id]++;
+      if (t === 0 && last.team === t) {
+        const seed = shot?.seed ?? last.bio.seed;
+        const n = (this.scorerCounts.get(seed) ?? 0) + 1;
+        this.scorerCounts.set(seed, n);
+        if (n >= 3) this.moments.add("Хет-трик");
+        if (shot?.free) this.moments.add("Гол со штрафного");
+        if (shot && Math.hypot(52.5 - shot.x, shot.z) >= 25)
+          this.moments.add("Дальний удар");
+      }
       if (this.shot >= 0 && this.players[this.shot].team === t)
         this.stats[t].onTarget++;
       this.phase = "goal";
       this.restartTeam = 1 - t;
       this.age = 0;
       this.owner = -1;
-      this.say((last.team === t ? "Гол" : "Автогол") + " · " + last.bio.name);
+      this.say(
+        (last.team === t ? "Гол" : "Автогол") +
+          " · " +
+          scorer +
+          (assist ? " · Пас " + assist : ""),
+      );
       this.motion(last, last.team === t ? "celebrate" : "idle", 2.55);
       this.added += Math.min(this.duration * 0.014, 2.4);
       return;
@@ -1084,6 +1228,7 @@ export class Match implements Result {
       this.attempt(false);
       return;
     }
+    this.settle("miss");
     const awarded = 1 - last.team;
     if (event === "side") {
       this.start("throw", awarded, clamp(b.x, -52, 52), 34 * Math.sign(b.z));
@@ -1103,6 +1248,60 @@ export class Match implements Result {
     this.added += Math.min(this.duration * 0.0035, 0.8);
   }
 
+  // A directed switch favours a teammate in the requested cone. With no
+  // direction, switch to whoever can arrive first at the moving ball.
+  private nextDefender(team: number, from: number, input: Input) {
+    const focus = this.players[from];
+    const x = input.switchX ?? input.x,
+      z = input.switchZ ?? input.z;
+    const l = Math.hypot(x, z);
+    let id = from,
+      best = Infinity;
+    for (const p of this.players) {
+      if (p.red || p.team !== team || !p.i || p.id === from) continue;
+      const dx = p.x - focus.x,
+        dz = p.z - focus.z;
+      const len = Math.max(0.01, Math.hypot(dx, dz));
+      const weight =
+        l > 0.35 ? (1 - (dx * x + dz * z) / (l * len)) * 3 + len * 0.033 : 0;
+      const score =
+        weight +
+        intercept(this, p, this.players[this.owner]).eta *
+          (l > 0.35 ? 0.32 : 1) +
+        (p.action === "fall" ? 1 : 0);
+      if (score < best) {
+        best = score;
+        id = p.id;
+      }
+    }
+    return id;
+  }
+  // Guide only an idle receiver. The user can override immediately, even
+  // during a through ball. Manual assistance and career locks have priority.
+  private assistRun(t: number, input: Input): Input {
+    const p = this.players[this.controlled[t]];
+    if (
+      this.owner !== -1 ||
+      p.id !== this.received ||
+      this.config.assist === "manual" ||
+      this.kickAge > 2.65 ||
+      this.locked(t) ||
+      Math.hypot(input.x, input.z) > 0.1 ||
+      input.shield
+    )
+      return input;
+    const to = intercept(this, p, undefined).at;
+    const dx = to.x - p.x,
+      dz = to.z - p.z,
+      dist = Math.hypot(dx, dz);
+    const scale = 1 / Math.max(1.2, dist);
+    return {
+      ...input,
+      x: dx * scale,
+      z: dz * scale,
+      sprint: input.sprint || dist > 3.1,
+    };
+  }
   private commands(a: Input, b?: Input) {
     for (let t = 0; t < 2; t++) {
       const human = this.manual(t),
@@ -1120,7 +1319,7 @@ export class Match implements Result {
         );
         this.runEnds[t] = this.tick + 180;
       } else if (human && c.switch) {
-        this.select(t, this.pick(t, this.ball.x, this.ball.z, id));
+        this.select(t, this.nextDefender(t, id, c));
         this.switched[t] = this.tick + 110;
       } else if (
         this.switched[t] <= this.tick &&
@@ -1149,7 +1348,7 @@ export class Match implements Result {
             this.select(t, near);
         }
       }
-      this.command[this.controlled[t]] = human ? c : idle;
+      this.command[this.controlled[t]] = human ? this.assistRun(t, c) : idle;
     }
     for (const p of this.players) {
       if (p.red) continue;
@@ -1164,6 +1363,7 @@ export class Match implements Result {
   step(a: Input = idle, b?: Input) {
     if (this.phase === "end" || this.phase === "break") return;
     this.two = !!b;
+    this.hadHumanOpponent ||= this.two;
     this.tick++;
     this.age += DT;
     if (this.phase === "restart") {
@@ -1174,7 +1374,7 @@ export class Match implements Result {
       flight(this.ball, this.config.weather === "rain", undefined, true);
       this.players[this.lastTouch].progress = Math.min(1, this.age / 2.55);
       if (this.age > 2.55) {
-        if (this.config.training) this.attempt(true);
+        if (this.config.training) this.attempt(this.restartTeam === 1);
         else this.start("kickoff", this.restartTeam);
       }
       return;

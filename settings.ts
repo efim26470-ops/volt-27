@@ -1,3 +1,15 @@
+import type { Result } from "./types";
+export const milestones = [
+  "Хет-трик",
+  "Дальний удар",
+  "Гол со штрафного",
+  "Камбэк",
+  "Победа на высокой сложности",
+];
+export function matchXP(r: Result) {
+  const won = r.score[0] + r.pens[0] > r.score[1] + r.pens[1];
+  return 30 + (won ? 30 : 0) + 10 * Math.min(6, r.score[0]);
+}
 export const weather = ["day", "sunset", "night", "rain"] as const;
 export const arenas = ["База", "Олд Парк", "Орбита", "Метрополь", "Финал"];
 export const skies = ["День", "Закат", "Ночь", "Дождь"];
@@ -85,6 +97,9 @@ export const prefs = read("options2", {
 export const persist = () => save("options2", prefs);
 export const stats = () =>
   read("profile" + prefs.profile, {
+    history: [] as string[],
+    badges: [] as string[],
+    xp: 0,
     games: 0,
     wins: 0,
     goals: 0,
@@ -95,4 +110,23 @@ export function padList() {
   return Array.from(navigator.getGamepads?.() || []).filter(
     Boolean,
   ) as Gamepad[];
+}
+
+type Drill = "penalty" | "free" | "attack";
+export const recordFor = (drill: Drill) =>
+  read("series." + prefs.profile + "." + drill, { best: -1 }).best;
+export function recordSeries(drill: Drill, n: number) {
+  if (n > recordFor(drill))
+    save("series." + prefs.profile + "." + drill, { best: n });
+}
+export function medal(n: number) {
+  return n === 5
+    ? "Золото"
+    : n >= 4
+      ? "Серебро"
+      : n >= 2
+        ? "Бронза"
+        : n >= 0
+          ? "Без медали"
+          : "Нет попыток";
 }

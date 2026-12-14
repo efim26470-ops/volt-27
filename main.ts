@@ -32,6 +32,10 @@ import { formations, formation } from "./ai";
 import { renderMode, titles, summary } from "./modes";
 import {
   prefs,
+  recordFor,
+  milestones,
+  matchXP,
+  medal,
   stats,
   persist,
   save,
@@ -111,10 +115,12 @@ function profile() {
   page(
     header("Профиль") +
       `<div class="panel compact"><div class="eyebrow">Локальные сохранения</div><h1>Профиль ${prefs.profile}</h1>
+ <div class="xp"><b>Уровень ${1 + Math.floor(s.xp / 250)}</b><progress value="${s.xp % 250}" max="250"></progress><span>${s.xp % 250} / 250 XP</span></div>
  <div class="settings">${sel("save", "Активный профиль", [1, 2, 3], prefs.profile - 1)}</div>
  <div class="stats">${["Матчей", "Побед", "Голов", "Сухих матчей"].map((l, i) => `<div>${l}<b>${[s.games, s.wins, s.goals, s.shutouts][i]}</b></div>`).join("")}</div>
- <p>${s.last || "Сыграй первый матч, чтобы открыть статистику."}</p>
- <div class="eyebrow">Достижения</div><p>${[s.games > 0, s.wins > 0, s.goals >= 10, s.shutouts > 0].map((x, i) => `<span style="opacity:${x ? 1 : 0.4}">${x ? "✓" : "○"} ${["Дебют", "Первая победа", "Десятка", "Сухой матч"][i]}</span>`).join(" &nbsp; ")}</p>
+ <p>${s.history.length ? "" : s.last || "Сыграй первый матч, чтобы открыть статистику."}</p>
+ <div class="eyebrow">Достижения</div><p>${[s.games > 0, s.wins > 0, s.goals >= 10, s.shutouts > 0, s.goals > 0, ...milestones.map((b) => s.badges.includes(b))].map((x, i) => `<span style="opacity:${x ? 1 : 0.4}">${x ? "✓" : "○"} ${["Дебют", "Первая победа", "Десятка", "Сухой матч", "Первый гол", ...milestones][i]}</span>`).join(" &nbsp; ")}</p>
+ ${s.history.length ? `<details class="history" open><summary>Последние матчи</summary>${s.history.map((v) => `<div>${v}</div>`).join("")}</details>` : ""}
  ${btn("ok", "В меню", "primary")}</div>`,
   );
   change("save", (i) => {
@@ -133,6 +139,7 @@ function guide() {
      btn("bind" + k, desc[k] + " <kbd>" + v.replace("Key", "") + "</kbd>"),
    )
    .join("")}</div>
+ <p>Удерживай пас, чтобы увидеть адресата. Отпусти пас перед приёмом мяча для игры в касание. В защите задай направление при смене игрока.</p>
  <p>Esc — пауза · C — камера · 1 / 2 / 3 — блок, баланс, прессинг. Нажми на назначение, затем на новую клавишу.</p>
  <p>Геймпад · левый стик — бег, A — пас, B — удар, Y — вразрез, X — навес. RT — спринт, LT — укрывание, LB — смена, RB — прессинг. Правый стик — финт или смена, Start — пауза.</p>
  ${btn("reset", "По умолчанию")}</section>`,
@@ -152,7 +159,7 @@ function options() {
   page(
     header("Настройки") +
       `<section class="panel compact"><h1>Настройки</h1><div class="settings">
- ${sel("quality", "Графика", ["Экономичная", "Баланс", "Высокая"], prefs.quality)}
+ ${sel("quality", "Графика", ["Экономичная", "Баланс", "Высокая", "Тактический вид"], prefs.quality)}
  ${sel("cam", "Камера", cameras, prefs.cam)}${sel("assist", "Помощь", ["Авто", "Полуавто", "Вручную"], prefs.assist)}
  ${(["volume", "zoom", "dead"] as const).map((k, i) => `<label>${["Громкость", "Масштаб", "Мёртвая зона"][i]}<input id="${k}" type="range" min="${i === 1 ? 70 : 0}" max="${[100, 130, 45][i]}" value="${prefs[k]}"></label>`).join("")}
  ${(["touch", "radar", "help", "fps"] as const).map((k, i) => sel(k, ["Экранные кнопки", "Радар", "Подсказки", "Счётчик FPS"][i], ["Выкл", "Вкл"], +prefs[k])).join("")}</div>
@@ -180,10 +187,11 @@ function options() {
   click("ok", home);
 }
 function practice() {
+  const best = (["penalty", "free", "attack"] as const).map(recordFor);
   page(
     header("Тренировка") +
-      `<div class="panel compact"><div class="eyebrow">Тренировочный центр</div><h1>Выбери упражнение</h1>
- <div class="drills">${["Пенальти", "Штрафные", "Выход к воротам"].map((s, i) => btn("d" + i, `<b>${s}</b><small>${["Целься вверх или вниз. Отпусти удар до заполнения шкалы.", "Обведи стенку ударом с подкруткой.", "Пройди защиту с помощью ускорения или финта."][i]}</small>` + icon(ChevronRight))).join("")}</div></div>`,
+      `<div class="panel compact"><div class="eyebrow">Тренировочный центр</div><h1>Выбери упражнение</h1><p>Забей 2 из 5 для бронзы, 4 для серебра и 5 для золота. Можно также тренироваться на время без медалей.</p>
+ <div class="drills">${["Пенальти", "Штрафные", "Выход к воротам"].map((s, i) => btn("d" + i, `<b>${s}<span class="best">${medal(best[i])}${best[i] >= 0 ? " · " + best[i] + "/5" : ""}</span></b><small>${["Целься вверх или вниз. Отпусти удар до заполнения шкалы.", "Обведи стенку ударом с подкруткой.", "Пройди защиту с помощью ускорения или финта."][i]}</small>` + icon(ChevronRight))).join("")}</div></div>`,
   );
   (["penalty", "free", "attack"] as const).forEach((t, i) =>
     click("d" + i, () => setup(undefined, undefined, practice, t)),
@@ -213,6 +221,7 @@ function setup(
     ko = f?.knockout ?? false;
   const kits = [0, 0],
     orig = teams.map((t) => t.colors);
+  let series = !!training;
   const halves = [30, 60, 90, 120, 180, 300, 450];
   const redraw = () => {
     teams.forEach(
@@ -258,9 +267,12 @@ function setup(
    sel("sky", "Условия", skies, weatherId) +
    sel(
      "half",
-     training ? "Время" : "Тайм",
-     halves.map((n) => n + " сек"),
-     halves.indexOf(prefs.half),
+     training ? "Формат" : "Тайм",
+     [
+       ...(training ? ["Серия · 5 попыток"] : []),
+       ...halves.map((n) => n + " сек"),
+     ],
+     series ? 0 : halves.indexOf(prefs.half) + Number(!!training),
    ) +
    sel("diff", "Уровень", difficulties, prefs.difficulty)
  }
@@ -302,7 +314,9 @@ function setup(
     change("stadium", (n) => (stadium = n));
     change("sky", (n) => (weatherId = n));
     change("half", (n) => {
-      prefs.half = halves[n];
+      series = !!training && n === 0;
+      if (series) return;
+      prefs.half = halves[n - Number(!!training)];
       persist();
     });
     change("diff", (n) => {
@@ -327,6 +341,7 @@ function setup(
         knockout: ko,
         locked: f?.locked,
         training,
+        series,
         assist: (["auto", "semi", "manual"] as const)[prefs.assist],
       };
       page('<div class="loading">VOLT <em>27</em></div>');
@@ -350,6 +365,11 @@ function setup(
                   r.score.join(" : ") +
                   " " +
                   teams[1].name;
+                if (r.pens[0] + r.pens[1])
+                  s.last += " · пен. " + r.pens.join(" : ");
+                s.xp += matchXP(r);
+                s.history = [s.last, ...s.history].slice(0, 12);
+                s.badges = [...new Set([...s.badges, ...r.achievements])];
                 save("profile" + prefs.profile, s);
                 done?.(r);
               }
@@ -426,7 +446,9 @@ function lineup(team: Club, t: Tactics, back: () => void, locked?: number) {
 }
 const focus = (dir: number) => {
   const all = Array.from(
-    el.querySelectorAll<HTMLElement>("button:not(:disabled), select, input"),
+    el.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), select, input, summary",
+    ),
   ).filter((b) => b.offsetWidth);
   const i = all.indexOf(document.activeElement as HTMLElement);
   all[i < 0 ? 0 : (i + dir + all.length) % all.length]?.focus();
@@ -491,8 +513,17 @@ function menuPad() {
       if (dir) focus(dir);
       else if (b(0)) active?.click();
       else if (b(1)) {
-        if (inGame) $("resume")?.click();
+        if (inGame) ($("stopReplay") ?? $("resume"))?.click();
         else onBack();
+      } else if (
+        dx &&
+        active instanceof HTMLInputElement &&
+        active.type === "range"
+      ) {
+        active.value = String(
+          Number(active.value) + dx * (active.id === "seek" ? 10 : 5),
+        );
+        active.dispatchEvent(new Event("input"));
       } else if (dx && active instanceof HTMLSelectElement) {
         active.selectedIndex = Math.min(
           active.length - 1,

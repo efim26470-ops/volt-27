@@ -21,11 +21,24 @@ export class Controller {
   down: Record<string, number> = {};
   tapped = new Set<string>();
   pending: Partial<Input> = {};
+  aiming: Input = { x: 0, z: 0 };
+  get passPreview(): Input | undefined {
+    const key = (["pass", "through", "cross"] as const).find(
+      (k) => this.down[k] != null,
+    );
+    return key
+      ? {
+          ...this.aiming,
+          kick: key,
+          power: Math.min(1, 0.12 + (performance.now() - this.down[key]) / 840),
+        }
+      : undefined;
+  }
   get charge() {
     return Math.max(
       0,
       ...Object.values(this.down).map((t) =>
-        Math.min(1, (performance.now() - t) / 780),
+        Math.min(1, 0.12 + (performance.now() - t) / 840),
       ),
     );
   }
@@ -42,8 +55,10 @@ export class Controller {
     if (on) {
       this.keys.add(k);
       if (k === "switch" || k === "skill") this.tapped.add(k);
-      if (!own && (k === "pass" || k === "cross"))
+      if (!own && (k === "pass" || k === "cross")) {
         this.tapped.add(k === "pass" ? "tackle" : "slide");
+        return;
+      }
       if (
         [
           "pass",
@@ -116,6 +131,7 @@ export class Controller {
       z = pad.axes[1];
     }
     if (prefs.cam === 3 || prefs.cam === 5) [x, z] = [-dir * z, dir * x];
+    this.aiming = { x, z };
     const input: Input = {
       x,
       z,
@@ -125,6 +141,13 @@ export class Controller {
       press: h("press"),
       ...this.pending,
     };
+    if (pad && this.tapped.has("switch") && this.keys.has("stick")) {
+      const sx = pad.axes[2],
+        sz = pad.axes[3],
+        behind = prefs.cam === 3 || prefs.cam === 5;
+      input.switchX = behind ? -dir * sz : sx;
+      input.switchZ = behind ? dir * sx : sz;
+    }
     for (const k of this.tapped) Object.assign(input, { [k]: true });
     this.tapped.clear();
     this.pending = {};

@@ -111,10 +111,16 @@ function noise(m: Match, p: Player, period: number) {
 }
 
 // First reachable point along the rolling, flying or dribbled ball's path.
-function intercept(m: Match, p: Player, owner: Player | undefined): Option {
+export function intercept(
+  m: Match,
+  p: Player,
+  owner: Player | undefined,
+): Option {
   const b = m.ball;
   const speed = (5.4 + p.bio.pace * 0.035) * (0.75 + 0.25 * p.stamina);
-  const drag = m.config.weather === "rain" ? 1.04 : 1.32;
+  const drag = 1.325 * (m.config.weather === "rain" ? 0.78 : 1);
+  // Match the ball's horizontal deceleration and curl during the run.
+  const air = Math.hypot(b.vx, b.vy, b.vz) * 0.0037;
   const stop = length(b.vx, b.vz) / (2 * drag);
   let x = b.x,
     z = b.z,
@@ -129,8 +135,11 @@ function intercept(m: Match, p: Player, owner: Player | undefined): Option {
         b.y > 0.2 || b.vy > 0.2
           ? t * 0.95
           : Math.min(t, stop) * (1 - (0.5 * Math.min(t, stop)) / (stop || 1));
-      x = b.x + b.vx * dt;
-      z = b.z + b.vz * dt;
+      const travel = dt / (1 + 0.5 * dt * air);
+      const curve =
+        (b.spin * 0.0024 * dt * 0.5) / (1 + (b.y > 0.2 ? 0.25 : 1.55) * dt);
+      x = b.x + (b.vx - curve * b.vz) * travel;
+      z = b.z + (b.vz + curve * b.vx) * travel;
     }
     const lead = Math.min(t, 0.2);
     const gap = length(x - p.x - p.vx * lead, z - p.z - p.vz * lead);
@@ -332,7 +341,11 @@ function danger(a: Plan, p: Player, to: Point, speed: number, loft = false) {
 
 export function target(m: Match, p: Player, input: Input): Player | undefined {
   const a = planFor(m, p.team);
-  if (a.owner === p.id && a.passTo !== -1) {
+  if (
+    (m.auto || m.controlled[p.team] !== p.id) &&
+    a.owner === p.id &&
+    a.passTo !== -1
+  ) {
     const chosen = m.players[a.passTo];
     if (chosen && !chosen.red && chosen.team === p.team && p.id !== chosen.id)
       return chosen;
@@ -509,6 +522,14 @@ export function decide(m: Match, p: Player): Input {
   const zone = a.zones.get(p.id)!;
   const gap = distance(m.ball, p);
   if (m.owner === -1) {
+    // When the goalkeeper has an uncontested pass coming, hold the back line.
+    if (
+      a.attacking &&
+      m.received >= 0 &&
+      m.players[m.received].i === 0 &&
+      gap > 4
+    )
+      return steer(p, zone, false);
     const receiving = a.attacking && m.received === p.id;
     if (a.first.player === p || receiving) {
       const interception =
